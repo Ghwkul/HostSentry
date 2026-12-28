@@ -1,0 +1,264 @@
+================================================================================
+PATCHGUARD - ENTERPRISE PATCH & CVE MONITORING PLATFORM
+COMPLETE NEW-SYSTEM PREREQUISITES, START, KILL, DEPLOY & TROUBLESHOOTING GUIDE
+================================================================================
+Project Folder : <PROJECT_ROOT>
+Dashboard URL  : http://localhost:3000
+Health Check   : http://localhost:3000/api/v1/health
+Agent Downloads: http://localhost:3000/downloads/ (all 8 binaries via UI)
+================================================================================
+
+
+--------------------------------------------------------------------------------
+1. WHAT IS INCLUDED IN THIS PROJECT
+--------------------------------------------------------------------------------
+- PostgreSQL 16 (auto-runs migrations 001_init, 002_advisory_details, 003_token_asset_map)
+- Go Central Server (REST API, WebSocket agent hub, live SSE, CISA KEV + OSV.dev + EPSS + NVD 2.0 detail enrichment, 50 MB upload support)
+- React 19 + TypeScript Dashboard (Overview, Global Search, Fleet Inventory, CVEs & Blast Radius, CVE Database + Detail Drawer, Alerts, Enroll & Download Agents, Audit Trail)
+- 8 Pre-built Standalone Agents in dist\ (Option A Lite Full-Host + Option B Deep SBOM/Syft for Windows, Linux, macOS, FreeBSD)
+- Auto-start on boot (--install-service / --uninstall-service) & saved server IP/port in agent_state.json
+- Single-use locked enrollment tokens mapped to server hostname & IP
+
+
+--------------------------------------------------------------------------------
+2. NEW LAPTOP / FRESH SYSTEM PREREQUISITES (INSTALL ONCE)
+--------------------------------------------------------------------------------
+NOTE: On the Central Server machine, ONLY DOCKER is required!
+      Node.js/npm and Go are OPTIONAL (Docker builds everything automatically).
+      On target VMs/servers being monitored, NOTHING is required (not even Docker).
+
+[A] WINDOWS (Open PowerShell as Administrator)
+---------------------------------------------
+1. Install Docker Desktop (includes Docker Engine + Docker Compose v2):
+   winget install -e --id Docker.DockerDesktop
+
+2. Optional - Install Git (for cloning/version control):
+   winget install -e --id Git.Git
+
+3. Optional - Install Node.js LTS & npm (only for local UI dev outside Docker):
+   winget install -e --id OpenJS.NodeJS.LTS
+
+4. Optional - Install Go 1.23+ (only for building Go outside Docker):
+   winget install -e --id GoLang.Go
+
+5. Restart Windows if prompted (enables WSL2/Virtualization).
+   Then open Docker Desktop and WAIT until status says "Engine running".
+
+6. Verify Docker works:
+   docker --version
+   docker compose version
+
+7. Allow inbound TCP port 3000 in Windows Firewall (required for remote VMs/servers):
+   New-NetFirewallRule -DisplayName "PatchGuard Central Server (3000)" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
+
+8. Check this Central Server's LAN IP (use THIS IP for remote agents, NOT localhost):
+   ipconfig
+
+
+[B] LINUX (Ubuntu / Debian)
+---------------------------
+1. Install Docker Engine & Docker Compose plugin:
+   sudo apt-get update
+   sudo apt-get install -y ca-certificates curl gnupg
+   sudo install -m 0755 -d /etc/apt/keyrings
+   curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+   sudo apt-get update
+   sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+   sudo usermod -aG docker $USER
+   newgrp docker
+
+2. Optional - Node.js & npm:
+   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+   sudo apt-get install -y nodejs
+
+3. Optional - Go:
+   sudo snap install go --classic
+
+4. Allow inbound TCP port 3000 (UFW):
+   sudo ufw allow 3000/tcp
+
+5. Check this server's LAN IP:
+   hostname -I
+
+
+[C] macOS (Apple Silicon / Intel)
+---------------------------------
+1. Install Docker Desktop via Homebrew:
+   brew install --cask docker
+   open -a Docker
+
+2. Optional - Node.js & Go:
+   brew install node go
+
+3. Check this Mac's LAN IP:
+   ipconfig getifaddr en0
+
+
+--------------------------------------------------------------------------------
+3. COPY PROJECT TO NEW SYSTEM & FIRST-TIME START
+--------------------------------------------------------------------------------
+1. Copy the entire folder "PatchManagement tool" (or clone your repo) to the new system.
+2. (Optional) Customize environment variables:
+   copy .env.example .env       (Windows)
+   cp .env.example .env         (Linux / macOS)
+3. Verify dist\ contains the compiled agent binaries (or rebuild them in Step 6 below).
+4. Start the full platform:
+
+   cd "<PROJECT_ROOT>"
+
+   [Core Stack: Postgres + Backend + Web Dashboard]:
+     docker compose up -d --build
+
+   [Core Stack + Built-in Demo Alpine Linux Agent]:
+     docker compose --profile demo up -d --build
+
+5. Verify all containers are healthy:
+   docker compose ps
+   curl http://localhost:3000/api/v1/health
+   # Expected: {"db_ok":true,"sse_clients":...,"status":"ok","ws_agents":...}
+
+6. Open the Dashboard:
+   http://localhost:3000
+   (Always press Ctrl+Shift+R after updates to clear browser cache!)
+
+7. View Live Logs:
+   docker compose logs -f server
+   docker compose logs -f web
+   docker compose logs -f postgres
+
+
+--------------------------------------------------------------------------------
+4. STOP / KILL / CLEAN RESET COMMANDS (DOCKER)
+--------------------------------------------------------------------------------
+Always run from inside the project folder:
+   cd "<PROJECT_ROOT>"
+
+[Stop cleanly - KEEPS enrolled servers, tokens, findings & CVE database]:
+   docker compose --profile demo down
+
+[Restart cleanly]:
+   docker compose --profile demo restart
+
+[Force-KILL immediately if containers are frozen/hung]:
+   docker compose --profile demo kill
+   docker compose --profile demo rm -f
+
+[Stop AND WIPE ALL database data (complete factory reset)]:
+   docker compose --profile demo down -v
+
+[Stop Docker Desktop completely on Windows (frees RAM)]:
+   Stop-Process -Name "Docker Desktop" -Force -ErrorAction SilentlyContinue
+   wsl --shutdown
+
+[Stop Docker Service on Linux]:
+   sudo systemctl stop docker
+
+[Remove unused Docker build cache / dangling images]:
+   docker image prune -f
+
+
+--------------------------------------------------------------------------------
+5. BUILD / REBUILD ALL 8 STANDALONE AGENT BINARIES (NO LOCAL GO NEEDED)
+--------------------------------------------------------------------------------
+Binaries are saved to dist\ and automatically served inside Dashboard -> "Enroll & Download".
+
+[Rebuild Option A - Lite Full-Host Agents (4 OSes)]:
+  docker run --rm -v "E:/Work/Projects/PatchManagement tool:/src" -v patchguard-gomod:/go/pkg/mod -w /src golang:1.23-alpine sh -c "go test -v ./... && mkdir -p dist && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o dist/patchguard-agent.exe ./cmd/agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o dist/patchguard-agent-linux-amd64 ./cmd/agent && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/patchguard-agent-darwin-arm64 ./cmd/agent && CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o dist/patchguard-agent-freebsd-amd64 ./cmd/agent && ls -lh dist/"
+
+[Rebuild Option B - Deep SBOM / Syft Agents (4 OSes)]:
+  docker run --rm -v "E:/Work/Projects/PatchManagement tool:/src" -v patchguard-gomod:/go/pkg/mod -w /src golang:1.23-alpine sh -c "cd agent-deep && go test -v ./... && mkdir -p ../dist && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o ../dist/patchguard-agent-deep.exe . && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o ../dist/patchguard-agent-deep-linux-amd64 . && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o ../dist/patchguard-agent-deep-darwin-arm64 . && CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o ../dist/patchguard-agent-deep-freebsd-amd64 . && ls -lh ../dist/"
+
+*(On a new system with a different path, replace "E:/Work/Projects/PatchManagement tool" with your folder path, using forward slashes.)*
+
+
+--------------------------------------------------------------------------------
+6. REMOTE AGENT: 1-LINE DOWNLOAD, AUTO-START ON BOOT, KILL & UNINSTALL
+--------------------------------------------------------------------------------
+FIRST: Open Dashboard -> "Enroll & Download" -> create a single-use token (max_uses=1).
+       Replace <SERVER_IP> with your Central Server's LAN/Public IP (e.g. 192.0.2.10).
+       NEVER use "localhost" on a remote VM or server!
+
+[WINDOWS 10 / 11 / SERVER] (Run PowerShell AS ADMINISTRATOR)
+  1-Line Download + Enroll + Save IP + Auto-Start on Boot:
+    Invoke-WebRequest -Uri "http://<SERVER_IP>:3000/downloads/patchguard-agent.exe" -OutFile ".\patchguard-agent.exe"; .\patchguard-agent.exe --server "http://<SERVER_IP>:3000" --enroll-token "<TOKEN>" --interval 5m --install-service
+
+  Run manually WITHOUT boot service (saves server URL in agent_state.json):
+    .\patchguard-agent.exe --server "http://<SERVER_IP>:3000" --enroll-token "<TOKEN>" --interval 5m
+
+  Change Central Server IP later (reuses saved identity):
+    .\patchguard-agent.exe --server "http://<NEW_IP>:3000" --interval 5m --install-service
+
+  Kill / Stop running agent:
+    Stop-Process -Name "patchguard-agent*" -Force -ErrorAction SilentlyContinue
+
+  Full Uninstall (removes boot task + binary + state):
+    .\patchguard-agent.exe --uninstall-service
+    Stop-Process -Name "patchguard-agent*" -Force -ErrorAction SilentlyContinue
+    Remove-Item ".\patchguard-agent*.exe", ".\agent_state.json" -Force -ErrorAction SilentlyContinue
+
+
+[LINUX (Ubuntu / Debian / RHEL / Alma / Rocky / Alpine)]
+  1-Line Download + Enroll + Save IP + systemd Auto-Start on Boot:
+    curl -fsSL "http://<SERVER_IP>:3000/downloads/patchguard-agent-linux-amd64" -o ./patchguard-agent-linux-amd64 && chmod +x ./patchguard-agent-linux-amd64 && sudo ./patchguard-agent-linux-amd64 --server "http://<SERVER_IP>:3000" --enroll-token "<TOKEN>" --interval 5m --install-service
+
+  Kill / Stop:
+    sudo systemctl stop patchguard-agent 2>/dev/null || true
+    sudo pkill -f patchguard-agent 2>/dev/null || true
+
+  Full Uninstall:
+    sudo ./patchguard-agent-linux-amd64 --uninstall-service 2>/dev/null || true
+    sudo pkill -f patchguard-agent 2>/dev/null || true
+    sudo rm -f ./patchguard-agent* ./agent_state.json
+
+
+[macOS (Apple Silicon)]
+  1-Line Download + Enroll + launchd Auto-Start on Boot:
+    curl -fsSL "http://<SERVER_IP>:3000/downloads/patchguard-agent-darwin-arm64" -o ./patchguard-agent-darwin-arm64 && chmod +x ./patchguard-agent-darwin-arm64 && sudo ./patchguard-agent-darwin-arm64 --server "http://<SERVER_IP>:3000" --enroll-token "<TOKEN>" --interval 5m --install-service
+
+  Full Uninstall:
+    sudo ./patchguard-agent-darwin-arm64 --uninstall-service 2>/dev/null || true
+    pkill -f patchguard-agent 2>/dev/null || true
+    rm -f ./patchguard-agent* ./agent_state.json
+
+
+[FreeBSD / UNIX]
+  1-Line Download + Enroll + rc.d Auto-Start on Boot:
+    curl -fsSL "http://<SERVER_IP>:3000/downloads/patchguard-agent-freebsd-amd64" -o ./patchguard-agent-freebsd-amd64 && chmod +x ./patchguard-agent-freebsd-amd64 && sudo ./patchguard-agent-freebsd-amd64 --server "http://<SERVER_IP>:3000" --enroll-token "<TOKEN>" --interval 5m --install-service
+
+  Full Uninstall:
+    sudo ./patchguard-agent-freebsd-amd64 --uninstall-service 2>/dev/null || true
+    sudo pkill -f patchguard-agent 2>/dev/null || true
+    sudo rm -f ./patchguard-agent* ./agent_state.json
+
+*(Optional for Option B Deep SBOM: swap filename to patchguard-agent-deep* and install Syft once:
+  Windows: winget install Anchore.Syft  |  macOS: brew install syft
+  Linux:   curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin)*
+
+
+--------------------------------------------------------------------------------
+7. OPTIONAL: LOCAL FRONTEND DEVELOPMENT (OUTSIDE DOCKER)
+--------------------------------------------------------------------------------
+   cd "<PROJECT_ROOT>\web"
+   npm install
+   npm run dev        # Hot-reload dev server at http://localhost:5173
+   npm run build      # TypeScript + Vite production build check
+
+
+--------------------------------------------------------------------------------
+8. QUICK TROUBLESHOOTING CHECKLIST
+--------------------------------------------------------------------------------
+1. "connectex: No connection could be made [::1]:3000" inside VM:
+   -> You used "localhost" instead of your Central Server's LAN IP (e.g. 192.0.2.10).
+2. "ERROR: Access is denied" running --install-service on Windows:
+   -> Open PowerShell with "Run as Administrator".
+3. Remote VM cannot reach http://<SERVER_IP>:3000:
+   -> Add the Windows Firewall inbound TCP 3000 rule (Section 2A step 7) or ufw allow 3000/tcp.
+4. "invalid or expired token" when enrolling a second server:
+   -> Tokens default to single-use (max_uses=1) and lock once mapped to a server IP.
+      Create a fresh token in Dashboard -> "Enroll & Download".
+5. UI looks outdated after pulling/rebuilding:
+   -> Press Ctrl+Shift+R (hard refresh) in your browser.
+6. Port 3000 already in use on a new system:
+   -> Set WEB_PORT=3001 in .env, then run docker compose up -d.
+================================================================================

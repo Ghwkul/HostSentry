@@ -1,0 +1,20 @@
+{
+  "version": "1.0",
+  "description": "PatchGuard dynamic false-positive suppression & CPE translation rules (reloaded without rebuilding Go)",
+  "rules": [
+    {
+      "id": "fp-linux-kernel-headers-skip",
+      "action": "skip",
+      "package_pattern": "linux-headers-*",
+      "ecosystem": "deb",
+      "reason": "Kernel header packages do not execute runtime kernel code"
+    },
+    {
+      "id": "fp-windows-iis-unknown-build",
+      "action": "skip",
+      "package_pattern": "iis*",
+      "vuln_id": "CVE-2015-1635",
+      "reason": "Legacy Windows Server 2012 R2 HTTP.sys check not applicable to Windows 10/11/2022 builds"
+    }
+  ]
+}

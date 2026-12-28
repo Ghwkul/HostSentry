@@ -1,0 +1,19 @@
+# Option B: Syft-powered PatchGuard Deep SBOM Agent
+FROM anchore/syft:latest AS syft
+
+FROM golang:1.23-alpine AS builder
+WORKDIR /src
+COPY go.mod ./
+COPY *.go ./
+RUN go mod tidy && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/patchguard-agent-deep .
+
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates openssl curl openssh-client
+COPY --from=syft /syft /usr/local/bin/syft
+COPY --from=builder /out/patchguard-agent-deep /usr/local/bin/patchguard-agent-deep
+
+ENV PATCHGUARD_STATE=/data/agent_state.json \
+    PATCHGUARD_SYFT_BIN=/usr/local/bin/syft
+VOLUME ["/data"]
+
+ENTRYPOINT ["/usr/local/bin/patchguard-agent-deep"]

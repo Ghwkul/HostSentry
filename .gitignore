@@ -1,2 +1,42 @@
-*.agdai
-**/MAlonzo/**
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+agent_state.json
+
+# Local databases, caches & generated reports/evidence
+*.db
+*.sqlite
+*.sqlite3
+*.zip
+*.xlsx
+*.csv
+
+# Go binaries, build caches & test outputs
+/bin/
+/dist/
+/out/
+/patchguard-server
+/patchguard-agent
+/agent-deep/patchguard-agent*
+*.exe
+coverage.out
+coverage.*
+
+# Node / Web dashboard
+web/node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+
+# Temp, backup, logs & OS/IDE files
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

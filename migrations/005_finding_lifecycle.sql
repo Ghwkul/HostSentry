@@ -1,0 +1,3 @@
+ALTER TABLE findings
+    ADD COLUMN IF NOT EXISTS resolution_note TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS resolved_at     TIMESTAMPTZ;

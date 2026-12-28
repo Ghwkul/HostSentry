@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+FROM golang:1.23-alpine AS builder
+WORKDIR /src
+
+RUN apk add --no-cache git ca-certificates
+
+COPY go.mod go.sum* ./
+RUN go mod download || true
+
+COPY . .
+RUN go mod tidy && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/patchguard-server ./cmd/server
+
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates tzdata
+WORKDIR /app
+
+COPY --from=builder /out/patchguard-server /app/patchguard-server
+COPY migrations/ /app/migrations/
+COPY cpe_translations.json /app/cpe_translations.json
+
+EXPOSE 8080
+USER 65532:65532
+ENTRYPOINT ["/app/patchguard-server"]

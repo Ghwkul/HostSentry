@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-patchguard}
+      POSTGRES_USER: ${POSTGRES_USER:-patchguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-patchguard}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-patchguard} -d ${POSTGRES_DB:-patchguard}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-patchguard}:${POSTGRES_PASSWORD:-patchguard}@postgres:5432/${POSTGRES_DB:-patchguard}?sslmode=disable
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      FEED_SYNC_INTERVAL: ${FEED_SYNC_INTERVAL:-6h}
+      MIGRATIONS_DIR: /app/migrations
+      DOWNLOADS_DIR: /app/downloads
+      BOOTSTRAP_ENROLL_TOKEN: ${BOOTSTRAP_ENROLL_TOKEN:-change-me-demo-enroll-token}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-}
+      BOOTSTRAP_ADMIN_USER: ${BOOTSTRAP_ADMIN_USER:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@hostsentry.local}
+      NVD_API_KEY: ${NVD_API_KEY:-}
+      AUTH_DISABLED: ${AUTH_DISABLED:-false}
+    volumes:
+      - ./dist:/app/downloads:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/v1/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    volumes:
+      - ./dist:/usr/share/nginx/html/downloads:ro
+    networks:
+      - internal
+
+  demo-agent:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    hostname: demo-alpine-01
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      PATCHGUARD_SERVER: http://server:8080
+      PATCHGUARD_ENROLL_TOKEN: ${BOOTSTRAP_ENROLL_TOKEN:-change-me-demo-enroll-token}
+      PATCHGUARD_STATE: /var/lib/patchguard/agent_state.json
+      PATCHGUARD_INTERVAL: ${DEMO_AGENT_INTERVAL:-5m}
+      PATCHGUARD_HEARTBEAT: ${DEMO_AGENT_HEARTBEAT:-30s}
+    volumes:
+      - demo_agent_state:/var/lib/patchguard
+    networks:
+      - internal
+
+volumes:
+  pgdata:
+  demo_agent_state:
+
+networks:
+  internal:
+    driver: bridge

@@ -1,0 +1,9 @@
+ALTER TABLE advisories
+    ADD COLUMN IF NOT EXISTS description      TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS cvss_vector      TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS cwe_ids          TEXT[] NOT NULL DEFAULT '{}',
+    ADD COLUMN IF NOT EXISTS impact           TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS recommendation   TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS affected_configs JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS references_urls  TEXT[] NOT NULL DEFAULT '{}',
+    ADD COLUMN IF NOT EXISTS aliases          TEXT[] NOT NULL DEFAULT '{}';
